@@ -13,6 +13,7 @@ export function useGameState() {
   const isAiming = ref(false);
   const aimAngle = ref(0);
   const power = ref(50);
+  const isNewRecord = ref(false);
 
   const remainingBalls = computed(() =>
     balls.value.filter((b) => !b.isPotted && !b.isCue).length
@@ -52,6 +53,7 @@ export function useGameState() {
     isAiming.value = false;
     aimAngle.value = 0;
     power.value = 50;
+    isNewRecord.value = false;
   }
 
   function incrementStrokes() {
@@ -63,7 +65,7 @@ export function useGameState() {
     const allPotted = coloredBalls.every((b) => b.isPotted);
     if (allPotted && !isGameOver.value) {
       isGameOver.value = true;
-      saveBestScore(strokes.value);
+      isNewRecord.value = saveBestScore(strokes.value);
     }
     return allPotted;
   }
@@ -79,6 +81,7 @@ export function useGameState() {
     isAiming,
     aimAngle,
     power,
+    isNewRecord,
     remainingBalls,
     cueBall,
     resetGame,

@@ -18,6 +18,7 @@ const {
   isAiming,
   aimAngle,
   power,
+  isNewRecord,
   remainingBalls,
   resetGame,
   incrementStrokes,
@@ -27,11 +28,6 @@ const {
 const { shootCueBall } = usePhysics();
 
 const totalBalls = computed(() => BALL_COLORS.length);
-
-const isNewRecord = computed(() => {
-  if (!isGameOver.value) return false;
-  return bestStrokes.value === strokes.value && strokes.value > 0;
-});
 
 function handleAim(angle: number, pwr: number) {
   aimAngle.value = angle;

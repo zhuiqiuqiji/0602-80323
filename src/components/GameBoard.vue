@@ -29,6 +29,8 @@ const emit = defineEmits<{
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const { updateBalls, shootCueBall, isAnyBallMoving } = usePhysics();
 
+const dpr = ref(1);
+
 const isDragging = ref(false);
 const startPos = ref({ x: 0, y: 0 });
 
@@ -37,12 +39,28 @@ const cueBall = computed(() => props.balls.find((b) => b.isCue && !b.isPotted));
 let animationId: number | null = null;
 let wasMoving = false;
 
+function setupCanvas() {
+  const canvas = canvasRef.value;
+  if (!canvas) return;
+
+  const pixelRatio = window.devicePixelRatio || 1;
+  dpr.value = pixelRatio;
+
+  canvas.width = TABLE_WIDTH * pixelRatio;
+  canvas.height = TABLE_HEIGHT * pixelRatio;
+
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.scale(pixelRatio, pixelRatio);
+  }
+}
+
 function getCanvasCoords(clientX: number, clientY: number) {
   const canvas = canvasRef.value;
   if (!canvas) return { x: 0, y: 0 };
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
+  const scaleX = TABLE_WIDTH / rect.width;
+  const scaleY = TABLE_HEIGHT / rect.height;
   return {
     x: (clientX - rect.left) * scaleX,
     y: (clientY - rect.top) * scaleY,
@@ -320,7 +338,7 @@ function render() {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, TABLE_WIDTH, TABLE_HEIGHT);
 
   drawTable(ctx);
 
@@ -348,6 +366,10 @@ onMounted(() => {
   const canvas = canvasRef.value;
   if (!canvas) return;
 
+  setupCanvas();
+
+  window.addEventListener('resize', setupCanvas);
+
   canvas.addEventListener('mousedown', onMouseDown);
   canvas.addEventListener('mousemove', onMouseMove);
   canvas.addEventListener('mouseup', onMouseUp);
@@ -371,6 +393,8 @@ onUnmounted(() => {
     canvas.removeEventListener('touchend', onTouchEnd);
   }
 
+  window.removeEventListener('resize', setupCanvas);
+
   if (animationId !== null) {
     cancelAnimationFrame(animationId);
   }
@@ -387,9 +411,8 @@ defineExpose({
   <div class="game-board-wrapper">
     <canvas
       ref="canvasRef"
-      :width="TABLE_WIDTH"
-      :height="TABLE_HEIGHT"
       class="game-canvas"
+      :style="{ aspectRatio: `${TABLE_WIDTH} / ${TABLE_HEIGHT}` }"
     ></canvas>
   </div>
 </template>
@@ -409,9 +432,11 @@ defineExpose({
     0 0 0 4px #3d2817,
     inset 0 2px 4px rgba(255, 255, 255, 0.1);
   cursor: crosshair;
-  max-width: 100%;
+  width: 100%;
+  max-width: 800px;
   height: auto;
   user-select: none;
   touch-action: none;
+  display: block;
 }
 </style>
