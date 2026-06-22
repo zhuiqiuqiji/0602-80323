@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import GameBoard from '../components/GameBoard.vue';
 import GameInfo from '../components/GameInfo.vue';
 import GameOver from '../components/GameOver.vue';
+import GameMenu from '../components/GameMenu.vue';
+import Leaderboard from '../components/Leaderboard.vue';
 import { useGameState } from '../composables/useGameState';
-import { BALL_COLORS, POWER_MULTIPLIER } from '../utils/constants';
+import { BALL_COLORS, POWER_MULTIPLIER, AI_THINK_DELAY } from '../utils/constants';
 import { usePhysics } from '../composables/usePhysics';
+import { useAI } from '../composables/useAI';
+import { useLeaderboard } from '../composables/useLeaderboard';
+import type { GameMode, GameDifficulty, TableThemeId } from '../types/game';
 
 const gameBoardRef = ref<InstanceType<typeof GameBoard> | null>(null);
 
@@ -20,14 +25,45 @@ const {
   power,
   isNewRecord,
   remainingBalls,
+  mode,
+  timeLeft,
+  elapsedTime,
+  currentTurn,
+  difficulty,
+  themeId,
+  showAimHelper,
+  playerPottedCount,
+  aiPottedCount,
+  isTimeUp,
   resetGame,
   incrementStrokes,
   checkGameOver,
+  setMode,
+  setDifficulty,
+  setTheme,
+  toggleAimHelper,
+  formatTime,
+  switchTurn,
+  stopTimer,
+  startTimer,
+  countPottedBalls,
 } = useGameState();
 
-const { shootCueBall } = usePhysics();
+const physics = usePhysics();
+const { shootCueBall, setCurrentShooter } = physics;
+const { findBestMove } = useAI();
+const { entries: leaderboardEntries, addEntry, isTopScore } = useLeaderboard();
 
 const totalBalls = computed(() => BALL_COLORS.length);
+const showLeaderboard = ref(false);
+const aiThinkingTimeout = ref<number | null>(null);
+
+function clearAIThinking() {
+  if (aiThinkingTimeout.value) {
+    window.clearTimeout(aiThinkingTimeout.value);
+    aiThinkingTimeout.value = null;
+  }
+}
 
 function handleAim(angle: number, pwr: number) {
   aimAngle.value = angle;
@@ -37,27 +73,114 @@ function handleAim(angle: number, pwr: number) {
 
 function handleShoot(angle: number, pwr: number) {
   if (isPlaying.value || isGameOver.value) return;
+  if (mode.value === 'ai' && currentTurn.value !== 'player') return;
 
   isAiming.value = false;
   isPlaying.value = true;
   incrementStrokes();
+  setCurrentShooter(mode.value === 'ai' ? currentTurn.value : 'player');
+
+  if (mode.value === 'timed' && elapsedTime.value === 0) {
+    startTimer();
+  }
 
   if (gameBoardRef.value) {
+    gameBoardRef.value.setAIMovePreview(null);
     gameBoardRef.value.shootCueBall(angle, pwr);
   }
 }
 
-function handleBallsStopped() {
-  isPlaying.value = false;
-  checkGameOver();
+function executeAIShoot() {
+  if (isGameOver.value) return;
+
+  let move = findBestMove(balls.value, difficulty.value);
+  if (!move) {
+    move = {
+      angle: Math.random() * Math.PI * 2,
+      power: 60,
+    };
+  }
+
+  if (gameBoardRef.value) {
+    gameBoardRef.value.setAIMovePreview(move);
+  }
+
+  aiThinkingTimeout.value = window.setTimeout(() => {
+    if (isGameOver.value) return;
+    isPlaying.value = true;
+    incrementStrokes();
+    setCurrentShooter('ai');
+
+    if (gameBoardRef.value) {
+      gameBoardRef.value.shootCueBall(move!.angle, move!.power);
+    }
+  }, AI_THINK_DELAY);
 }
 
+function handleBallsStopped() {
+  isPlaying.value = false;
+  countPottedBalls();
+
+  if (mode.value === 'ai') {
+    switchTurn();
+  }
+
+  const isAllDone = remainingBalls.value === 0;
+  const timedUp = mode.value === 'timed' && timeLeft.value <= 0;
+
+  if (isAllDone || timedUp) {
+    stopTimer();
+    checkGameOver();
+    return;
+  }
+
+  if (mode.value === 'ai' && currentTurn.value === 'ai' && !isGameOver.value) {
+    executeAIShoot();
+  }
+}
+
+function handleTimeUp() {
+  if (mode.value === 'timed') {
+    stopTimer();
+    checkGameOver();
+  }
+}
+
+watch(timeLeft, (v) => {
+  if (v <= 0 && mode.value === 'timed' && !isGameOver.value) {
+    handleTimeUp();
+  }
+});
+
 function handleRestart() {
+  clearAIThinking();
+  if (gameBoardRef.value) {
+    gameBoardRef.value.setAIMovePreview(null);
+  }
   resetGame();
 }
 
+function handleChangeMode(m: GameMode) {
+  clearAIThinking();
+  setMode(m);
+  if (gameBoardRef.value) {
+    gameBoardRef.value.setAIMovePreview(null);
+  }
+}
+
+function handleSaveScore(name: string) {
+  addEntry(name, strokes.value, mode.value);
+}
+
+const isTop = computed(() => isTopScore(strokes.value, mode.value));
+
 onMounted(() => {
   aimAngle.value = Math.PI;
+});
+
+onUnmounted(() => {
+  clearAIThinking();
+  stopTimer();
 });
 </script>
 
@@ -68,14 +191,41 @@ onMounted(() => {
         <span class="title-icon">🎱</span>
         极简台球
       </h1>
-      <p class="game-subtitle">拖动白球瞄准，将所有彩球击入球袋</p>
+      <p class="game-subtitle">
+        {{
+          mode === 'strokes'
+            ? '用最少的杆数清台！'
+            : mode === 'timed'
+              ? '在时间耗尽前清台！'
+              : '与 AI 对战，看谁进更多球！'
+        }}
+      </p>
     </header>
+
+    <GameMenu
+      :mode="mode"
+      :difficulty="difficulty"
+      :theme-id="themeId"
+      :show-aim-helper="showAimHelper"
+      @change-mode="handleChangeMode"
+      @change-difficulty="setDifficulty"
+      @change-theme="setTheme"
+      @toggle-aim-helper="toggleAimHelper"
+      @show-leaderboard="showLeaderboard = true"
+    />
 
     <GameInfo
       :strokes="strokes"
       :best-strokes="bestStrokes"
       :remaining-balls="remainingBalls"
       :total-balls="totalBalls"
+      :mode="mode"
+      :elapsed-time="elapsedTime"
+      :time-left="timeLeft"
+      :current-turn="currentTurn"
+      :player-potted-count="playerPottedCount"
+      :ai-potted-count="aiPottedCount"
+      :format-time="formatTime"
       @restart="handleRestart"
     />
 
@@ -88,6 +238,9 @@ onMounted(() => {
         :is-game-over="isGameOver"
         :aim-angle="aimAngle"
         :power="power"
+        :theme-id="themeId"
+        :show-aim-helper="showAimHelper"
+        :current-turn="currentTurn"
         @aim="handleAim"
         @shoot="handleShoot"
         @balls-stopped="handleBallsStopped"
@@ -95,7 +248,15 @@ onMounted(() => {
     </div>
 
     <div class="tips">
-      <p>💡 提示：在白球附近按下鼠标并拖动来瞄准和调节力度，松开即可击球</p>
+      <p v-if="mode === 'ai' && currentTurn === 'ai'">
+        🤖 AI 正在思考...
+      </p>
+      <p v-else-if="mode === 'timed'">
+        ⏱ 倒计时：{{ formatTime(timeLeft) }} — 在时间结束前清台
+      </p>
+      <p v-else>
+        💡 在白球附近按下鼠标拖动来瞄准和调节力度，松开击球
+      </p>
     </div>
 
     <GameOver
@@ -103,7 +264,19 @@ onMounted(() => {
       :strokes="strokes"
       :best-strokes="bestStrokes"
       :is-new-record="isNewRecord"
+      :mode="mode"
+      :is-time-up="isTimeUp"
+      :player-potted-count="playerPottedCount"
+      :ai-potted-count="aiPottedCount"
+      :is-top-score="isTop"
       @restart="handleRestart"
+      @save-score="handleSaveScore"
+    />
+
+    <Leaderboard
+      :show="showLeaderboard"
+      :entries="leaderboardEntries"
+      @close="showLeaderboard = false"
     />
   </div>
 </template>
@@ -115,8 +288,8 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  gap: 24px;
+  padding: 20px;
+  gap: 18px;
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
 }
 
@@ -125,35 +298,31 @@ onMounted(() => {
 }
 
 .game-title {
-  font-size: 42px;
+  font-size: 38px;
   font-weight: 800;
   color: white;
   margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
   text-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
 .title-icon {
-  font-size: 48px;
+  font-size: 44px;
   animation: spin 4s linear infinite;
 }
 
 @keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }
 
 .game-subtitle {
   color: rgba(255, 255, 255, 0.7);
-  margin: 8px 0 0 0;
-  font-size: 15px;
+  margin: 6px 0 0;
+  font-size: 14px;
 }
 
 .board-wrapper {
@@ -168,27 +337,23 @@ onMounted(() => {
   font-size: 13px;
   text-align: center;
 }
-
 .tips p {
   margin: 0;
 }
 
 @media (max-width: 640px) {
+  .game-container {
+    padding: 12px;
+    gap: 12px;
+  }
   .game-title {
+    font-size: 28px;
+  }
+  .title-icon {
     font-size: 32px;
   }
-
-  .title-icon {
-    font-size: 36px;
-  }
-
   .game-subtitle {
-    font-size: 13px;
-  }
-
-  .game-container {
-    padding: 16px;
-    gap: 16px;
+    font-size: 12px;
   }
 }
 </style>

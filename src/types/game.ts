@@ -1,3 +1,7 @@
+export type GameMode = 'strokes' | 'timed' | 'ai';
+export type GameDifficulty = 'easy' | 'medium' | 'hard';
+export type TableThemeId = 'classic' | 'ocean' | 'sunset' | 'forest' | 'royal';
+
 export interface Ball {
   id: string;
   x: number;
@@ -9,6 +13,7 @@ export interface Ball {
   isCue: boolean;
   isPotted: boolean;
   rotation: number;
+  owner?: 'player' | 'ai';
 }
 
 export interface Pocket {
@@ -25,6 +30,29 @@ export interface TableConfig {
   pockets: Pocket[];
 }
 
+export interface TableTheme {
+  id: TableThemeId;
+  name: string;
+  borderGradient: [string, string, string];
+  feltGradient: [string, string];
+  feltBorder: string;
+  pocketOuter: string;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  name: string;
+  strokes: number;
+  mode: GameMode;
+  date: number;
+}
+
+export interface AIMove {
+  angle: number;
+  power: number;
+  targetBallId?: string;
+}
+
 export interface GameState {
   balls: Ball[];
   strokes: number;
@@ -34,4 +62,14 @@ export interface GameState {
   isAiming: boolean;
   aimAngle: number;
   power: number;
+  isNewRecord: boolean;
+  mode: GameMode;
+  timeLeft: number;
+  elapsedTime: number;
+  currentTurn: 'player' | 'ai';
+  difficulty: GameDifficulty;
+  themeId: TableThemeId;
+  showAimHelper: boolean;
+  playerPottedCount: number;
+  aiPottedCount: number;
 }

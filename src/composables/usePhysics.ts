@@ -10,6 +10,12 @@ import {
 } from '../utils/constants';
 
 export function usePhysics() {
+  let currentShooter: 'player' | 'ai' = 'player';
+
+  function setCurrentShooter(shooter: 'player' | 'ai') {
+    currentShooter = shooter;
+  }
+
   function updateBalls(balls: Ball[]): boolean {
     let anyMoving = false;
 
@@ -130,6 +136,7 @@ export function usePhysics() {
             ball.isPotted = true;
             ball.vx = 0;
             ball.vy = 0;
+            ball.owner = currentShooter;
             anyPotted = true;
           }
           break;
@@ -176,5 +183,6 @@ export function usePhysics() {
     shootCueBall,
     isAnyBallMoving,
     resetCueBall,
+    setCurrentShooter,
   };
 }
